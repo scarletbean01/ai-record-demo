@@ -1,0 +1,57 @@
+{
+  "title": "Sprint Task Board Walkthrough",
+  "voice": "en-US-AndrewNeural",
+  "rate": "+0%",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "pad_seconds": 0.5,
+  "tail_seconds": 0.75,
+  "subtitles": true,
+  "scenes": [
+    {
+      "id": "01_open_dashboard",
+      "text": "Let's open the sprint task board and verify the initial item is displayed.",
+      "narration_timing": "after_actions",
+      "actions": [
+        {
+          "type": "goto",
+          "url": "http://127.0.0.1:8765/sample_app.html",
+          "wait_until": "networkidle"
+        },
+        {
+          "type": "wait_for",
+          "selector": "#items li"
+        }
+      ]
+    },
+    {
+      "id": "02_type_task",
+      "text": "Next, we enter a new task description into the composer input field.",
+      "narration_timing": "before_actions",
+      "actions": [
+        {
+          "type": "fill",
+          "selector": "#item-input",
+          "value": "Record synchronized product demo"
+        }
+      ]
+    },
+    {
+      "id": "03_create_task",
+      "text": "Clicking Add Task appends the new item and updates the active counter.",
+      "narration_timing": "after_actions",
+      "actions": [
+        {
+          "type": "click",
+          "selector": "button[data-testid='create-item']"
+        },
+        {
+          "type": "wait_for",
+          "selector": "#items li:nth-child(2)"
+        }
+      ]
+    }
+  ]
+}
