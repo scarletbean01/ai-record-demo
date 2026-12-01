@@ -1,6 +1,10 @@
 {
   "title": "Fast.com Internet Speed Test Demo",
-  "voice": "en-US-AndrewNeural",
+  "lang": "en",
+  "voices": {
+    "en": "en-US-AndrewNeural",
+    "uk": "uk-UA-OstapNeural"
+  },
   "rate": "+0%",
   "viewport": {
     "width": 1280,
@@ -12,7 +16,10 @@
   "scenes": [
     {
       "id": "01_open_fast",
-      "text": "Welcome to Fast.com. As soon as the page opens, it automatically starts measuring your download speed.",
+      "text": {
+        "en": "Welcome to Fast.com. As soon as the page opens, it automatically starts measuring your download speed.",
+        "uk": "Ласкаво просимо на Fast.com. Сторінка одразу починає вимірювати швидкість завантаження."
+      },
       "narration_timing": "after_actions",
       "actions": [
         {
@@ -30,7 +37,10 @@
     },
     {
       "id": "02_download_complete",
-      "text": "Once the download test completes, the final speed turns dark and the Show more info button appears below.",
+      "text": {
+        "en": "Once the download test completes, the final speed turns dark and the Show more info button appears below.",
+        "uk": "Коли тест завершується, підсумкова швидкість темніє, а нижче з’являється кнопка деталей."
+      },
       "narration_timing": "after_actions",
       "actions": [
         {
@@ -49,7 +59,10 @@
     },
     {
       "id": "03_show_more_info",
-      "text": "Clicking Show more info reveals extra connection details, including latency and a live upload speed test.",
+      "text": {
+        "en": "Clicking Show more info reveals extra connection details, including latency and a live upload speed test.",
+        "uk": "Натискання на кнопку відкриває затримку та запускає тест швидкості віддачі."
+      },
       "narration_timing": "before_actions",
       "actions": [
         {
@@ -62,17 +75,15 @@
           "selector": "#upload-value",
           "state": "visible",
           "timeout_ms": 15000
-        },
-        {
-          "type": "scroll",
-          "x": 0,
-          "y": 140
         }
       ]
     },
     {
       "id": "04_full_results",
-      "text": "With the upload test finished, Fast.com displays download speed, latency, and upload speed together in one view.",
+      "text": {
+        "en": "With the upload test finished, Fast.com displays download speed, latency, and upload speed together in one view.",
+        "uk": "Тепер Fast.com показує швидкість завантаження, затримку та віддачу на одному екрані."
+      },
       "narration_timing": "after_actions",
       "actions": [
         {

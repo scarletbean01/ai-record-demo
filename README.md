@@ -95,7 +95,10 @@ You do not need to edit `record_demo.py` for a new demo. Just edit [`storyboard.
 | Field | Default | What it does |
 | --- | --- | --- |
 | `title` | filename | Name shown in logs and `timeline.json`. |
+| `lang` | none | Optional default language code (e.g. `"en"`, `"uk"`). Selects default voice, browser locale, and localized scene text. |
+| `locale` | from `lang` | Optional Playwright browser locale override (e.g. `"uk-UA"`, `"en-US"`). |
 | `voice` | `"en-US-AndrewNeural"` | Voice used by `edge-tts` (browse voices with `edge-tts --list-voices` or `python3 -m edge_tts --list-voices`). |
+| `voices` | `{}` | Optional map of language codes to `edge-tts` voice names (e.g. `{"en": "en-US-AndrewNeural", "uk": "uk-UA-OstapNeural"}`). |
 | `rate` | `"+0%"` | Speaking speed (for example `"+10%"` or `"-5%"`). |
 | `viewport` | `1280x720` | Browser and output video size (`{"width": 1280, "height": 720}`). |
 | `pad_seconds` | `0.5` | Extra pause (in seconds) after each scene's narration. |
@@ -108,7 +111,7 @@ You do not need to edit `record_demo.py` for a new demo. Just edit [`storyboard.
 | Field | Required | What it does |
 | --- | --- | --- |
 | `id` | Yes | Unique, filename-safe ID (letters, numbers, `_`, `-`, `.`), e.g. `"01_open"`. |
-| `text` | Yes | Spoken narration and subtitle text for this scene. |
+| `text` | Yes | Spoken narration and subtitle text—either a string or a per-language object (e.g. `{"en": "...", "uk": "..."}`). |
 | `actions` | No | List of browser actions to run for this scene (default `[]`). |
 | `narration_timing` | No | `"after_actions"` (default): run actions first, then speak while holding the result.<br>`"before_actions"`: start speaking as the actions begin (great for typing or clicking). |
 | `pad_seconds` | No | Override the global pause after this specific scene. |
@@ -145,6 +148,16 @@ python3 record_demo.py \
   --storyboard storyboards/checkout.json \
   --out-dir out_checkout \
   --output releases/checkout_demo.mp4
+```
+
+### Choose language or voice (`--lang` / `--voice`)
+
+```bash
+# Switch a multi-language storyboard (or override default voice/locale) to Ukrainian
+python3 record_demo.py --storyboard storyboards/fast_com.json --lang uk --out-dir demo_output/fast_com_uk
+
+# Override with a specific voice (e.g. Ukrainian female voice)
+python3 record_demo.py --storyboard storyboards/fast_com.json --lang uk --voice uk-UA-PolinaNeural
 ```
 
 ### Split voice generation from browser recording

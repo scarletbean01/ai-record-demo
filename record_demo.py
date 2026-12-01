@@ -19,12 +19,48 @@ SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 DEFAULT_VOICE = "en-US-AndrewNeural"
 DEFAULT_RATE = "+0%"
 DEFAULT_VIEWPORT = {"width": 1280, "height": 720}
+# Built-in --lang defaults: normalized code -> (edge-tts voice, browser locale)
+LANG_DEFAULTS: dict[str, tuple[str, str]] = {
+    "en": ("en-US-AndrewNeural", "en-US"),
+    "en-us": ("en-US-AndrewNeural", "en-US"),
+    "en-gb": ("en-GB-RyanNeural", "en-GB"),
+    "uk": ("uk-UA-OstapNeural", "uk-UA"),
+    "uk-ua": ("uk-UA-OstapNeural", "uk-UA"),
+    "de": ("de-DE-ConradNeural", "de-DE"),
+    "de-de": ("de-DE-ConradNeural", "de-DE"),
+    "fr": ("fr-FR-HenriNeural", "fr-FR"),
+    "fr-fr": ("fr-FR-HenriNeural", "fr-FR"),
+    "es": ("es-ES-AlvaroNeural", "es-ES"),
+    "es-es": ("es-ES-AlvaroNeural", "es-ES"),
+    "pl": ("pl-PL-MarekNeural", "pl-PL"),
+    "pl-pl": ("pl-PL-MarekNeural", "pl-PL"),
+    "it": ("it-IT-DiegoNeural", "it-IT"),
+    "it-it": ("it-IT-DiegoNeural", "it-IT"),
+    "pt": ("pt-BR-AntonioNeural", "pt-BR"),
+    "pt-br": ("pt-BR-AntonioNeural", "pt-BR"),
+    "ja": ("ja-JP-KeitaNeural", "ja-JP"),
+    "ja-jp": ("ja-JP-KeitaNeural", "ja-JP"),
+}
 SUBTITLE_STYLE = (
     "FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
     "BorderStyle=3,Outline=1,Shadow=0,MarginV=24"
 )
 VALID_TIMINGS = ("after_actions", "before_actions")
 VALID_WAIT_STATES = ("attached", "detached", "visible", "hidden")
+
+
+def _normalize_lang(code: str) -> str:
+    """Normalize a language tag (e.g. 'uk_UA' -> 'uk-ua')."""
+    return code.strip().replace("_", "-").lower()
+
+
+def _lookup_lang_map(mapping: dict[str, Any], lang: str) -> Any | None:
+    """Look up a language key in a normalized dict, falling back to base subtag."""
+    norm = _normalize_lang(lang)
+    if norm in mapping:
+        return mapping[norm]
+    base = norm.split("-", 1)[0]
+    return mapping.get(base)
 
 
 @dataclass
@@ -50,6 +86,8 @@ class Storyboard:
     tail_seconds: float
     subtitles: bool
     scenes: list[SceneSpec]
+    lang: str | None = None
+    locale: str | None = None
 
 
 @dataclass
@@ -89,6 +127,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=None,
         help="Final MP4 output path (default: <out-dir>/final_demo.mp4).",
+    )
+    parser.add_argument(
+        "--lang",
+        type=str,
+        default=None,
+        help="Language code override (e.g. 'en', 'uk', 'uk-UA') for default voice, localized scene text, and browser locale.",
+    )
+    parser.add_argument(
+        "--voice",
+        type=str,
+        default=None,
+        help="Explicit edge-tts voice override (e.g. 'uk-UA-PolinaNeural'); takes precedence over --lang and storyboard voice.",
     )
     parser.add_argument(
         "--headed",
@@ -172,7 +222,48 @@ def _validate_action(scene_id: str, idx: int, action: Any) -> dict[str, Any]:
     return action
 
 
-def load_storyboard(path: Path) -> Storyboard:
+def _resolve_scene_text(scene_id: str, raw_text: Any, effective_lang: str | None) -> str:
+    """Resolve scene narration text from a string or per-language mapping."""
+    if isinstance(raw_text, str):
+        if not raw_text.strip():
+            raise ValueError(f"Scene '{scene_id}' 'text' must be a non-empty string.")
+        return raw_text.strip()
+
+    if isinstance(raw_text, dict) and raw_text:
+        normalized_texts: dict[str, str] = {}
+        for k, v in raw_text.items():
+            if not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip():
+                raise ValueError(
+                    f"Scene '{scene_id}' 'text' language map must map non-empty language codes to non-empty strings."
+                )
+            normalized_texts[_normalize_lang(k)] = v.strip()
+
+        if effective_lang is not None:
+            matched = _lookup_lang_map(normalized_texts, effective_lang)
+            if matched is None:
+                available = ", ".join(sorted(normalized_texts))
+                raise ValueError(
+                    f"Scene '{scene_id}' has no text for language '{effective_lang}'. Available: {available}"
+                )
+            return matched
+
+        if "en" in normalized_texts:
+            return normalized_texts["en"]
+        if len(normalized_texts) == 1:
+            return next(iter(normalized_texts.values()))
+        available = ", ".join(sorted(normalized_texts))
+        raise ValueError(
+            f"Scene '{scene_id}' has multiple language texts ({available}); specify --lang to choose one."
+        )
+
+    raise ValueError(f"Scene '{scene_id}' 'text' must be a non-empty string or language map.")
+
+
+def load_storyboard(
+    path: Path,
+    lang_override: str | None = None,
+    voice_override: str | None = None,
+) -> Storyboard:
     """Load and validate a storyboard JSON file."""
     if not path.is_file():
         raise FileNotFoundError(f"Storyboard file not found: {path}")
@@ -184,6 +275,70 @@ def load_storyboard(path: Path) -> Storyboard:
     raw_scenes = raw.get("scenes")
     if not isinstance(raw_scenes, list) or not raw_scenes:
         raise ValueError("Storyboard 'scenes' must be a non-empty list.")
+
+    raw_lang = raw.get("lang")
+    if raw_lang is not None and (not isinstance(raw_lang, str) or not raw_lang.strip()):
+        raise ValueError("Storyboard 'lang' must be a non-empty string if provided.")
+    storyboard_lang = raw_lang.strip() if isinstance(raw_lang, str) else None
+
+    raw_locale = raw.get("locale")
+    if raw_locale is not None and (not isinstance(raw_locale, str) or not raw_locale.strip()):
+        raise ValueError("Storyboard 'locale' must be a non-empty string if provided.")
+    storyboard_locale = raw_locale.strip() if isinstance(raw_locale, str) else None
+
+    raw_voices = raw.get("voices", {})
+    if not isinstance(raw_voices, dict):
+        raise ValueError("Storyboard 'voices' must be an object mapping language codes to voice names.")
+    voices_map: dict[str, str] = {}
+    for k, v in raw_voices.items():
+        if not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip():
+            raise ValueError("Storyboard 'voices' must map non-empty language codes to non-empty voice names.")
+        voices_map[_normalize_lang(k)] = v.strip()
+
+    lang_clean = lang_override.strip() if isinstance(lang_override, str) and lang_override.strip() else None
+    voice_clean = voice_override.strip() if isinstance(voice_override, str) and voice_override.strip() else None
+    effective_lang = lang_clean if lang_clean is not None else storyboard_lang
+
+    default_entry = _lookup_lang_map(LANG_DEFAULTS, effective_lang) if effective_lang else None
+    if voice_clean is not None:
+        resolved_voice = voice_clean
+    elif lang_clean is not None:
+        mapped_voice = _lookup_lang_map(voices_map, lang_clean)
+        if mapped_voice is not None:
+            resolved_voice = mapped_voice
+        elif default_entry is not None:
+            resolved_voice = default_entry[0]
+        else:
+            short_langs = ", ".join(sorted({k.split("-", 1)[0] for k in LANG_DEFAULTS}))
+            raise ValueError(
+                f"Unknown language '{lang_clean}'. Built-in languages: {short_langs}. "
+                "Use --voice <voice_name> or define it in storyboard 'voices'."
+            )
+    else:
+        mapped_voice = _lookup_lang_map(voices_map, effective_lang) if effective_lang else None
+        if mapped_voice is not None:
+            resolved_voice = mapped_voice
+        elif "voice" in raw and isinstance(raw["voice"], str) and raw["voice"].strip():
+            resolved_voice = raw["voice"].strip()
+        elif default_entry is not None:
+            resolved_voice = default_entry[0]
+        else:
+            resolved_voice = DEFAULT_VOICE
+
+    if lang_clean is not None:
+        if default_entry is not None:
+            resolved_locale: str | None = default_entry[1]
+        elif "-" in lang_clean or "_" in lang_clean:
+            resolved_locale = lang_clean.replace("_", "-")
+        else:
+            resolved_locale = storyboard_locale
+    else:
+        if storyboard_locale is not None:
+            resolved_locale = storyboard_locale
+        elif default_entry is not None:
+            resolved_locale = default_entry[1]
+        else:
+            resolved_locale = None
 
     viewport_raw = raw.get("viewport", DEFAULT_VIEWPORT)
     if (
@@ -215,9 +370,7 @@ def load_storyboard(path: Path) -> Storyboard:
             raise ValueError(f"Duplicate scene id: '{scene_id}'")
         seen_ids.add(scene_id)
 
-        text = entry.get("text")
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError(f"Scene '{scene_id}' 'text' must be a non-empty string.")
+        text = _resolve_scene_text(scene_id, entry.get("text"), effective_lang)
 
         timing = entry.get("narration_timing", "after_actions")
         if timing not in VALID_TIMINGS:
@@ -237,7 +390,7 @@ def load_storyboard(path: Path) -> Storyboard:
         scenes.append(
             SceneSpec(
                 id=scene_id,
-                text=text.strip(),
+                text=text,
                 actions=actions,
                 narration_timing=timing,
                 pad_seconds=scene_pad,
@@ -246,13 +399,15 @@ def load_storyboard(path: Path) -> Storyboard:
 
     return Storyboard(
         title=str(raw.get("title", path.stem)),
-        voice=str(raw.get("voice", DEFAULT_VOICE)),
+        voice=resolved_voice,
         rate=str(raw.get("rate", DEFAULT_RATE)),
         viewport={"width": viewport_raw["width"], "height": viewport_raw["height"]},
         pad_seconds=pad_default,
         tail_seconds=tail_seconds,
         subtitles=bool(raw.get("subtitles", True)),
         scenes=scenes,
+        lang=effective_lang,
+        locale=resolved_locale,
     )
 
 
@@ -427,11 +582,14 @@ async def record_scenes(
     raw_timings: list[dict[str, Any]] = []
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=not headed)
-        context = await browser.new_context(
-            viewport=storyboard.viewport,
-            record_video_dir=str(out_dir),
-            record_video_size=storyboard.viewport,
-        )
+        context_kwargs: dict[str, Any] = {
+            "viewport": storyboard.viewport,
+            "record_video_dir": str(out_dir),
+            "record_video_size": storyboard.viewport,
+        }
+        if storyboard.locale:
+            context_kwargs["locale"] = storyboard.locale
+        context = await browser.new_context(**context_kwargs)
         page = await context.new_page()
 
         # Paint an initial frame before starting the wall-clock reference timer.
@@ -645,7 +803,9 @@ def extract_keyframes(video_path: Path, frames_dir: Path) -> list[Path]:
 def print_dry_run(storyboard: Storyboard, out_dir: Path, output_path: Path) -> None:
     """Print validated storyboard plan without executing external tools."""
     print(f"Storyboard: {storyboard.title}")
-    print(f"Voice: {storyboard.voice} (rate={storyboard.rate})")
+    lang_info = f" | Lang: {storyboard.lang}" if storyboard.lang else ""
+    locale_info = f" | Locale: {storyboard.locale}" if storyboard.locale else ""
+    print(f"Voice: {storyboard.voice} (rate={storyboard.rate}){lang_info}{locale_info}")
     print(f"Viewport: {storyboard.viewport['width']}x{storyboard.viewport['height']}")
     print(f"Subtitles: {storyboard.subtitles} | Out dir: {out_dir} | Output: {output_path}")
     print(f"Scenes ({len(storyboard.scenes)}):")
@@ -660,7 +820,11 @@ def print_dry_run(storyboard: Storyboard, out_dir: Path, output_path: Path) -> N
 async def async_main(argv: list[str] | None = None) -> int:
     """Orchestrate storyboard loading, TTS synthesis, Playwright capture, and ffmpeg muxing."""
     args = parse_args(argv)
-    storyboard = load_storyboard(args.storyboard)
+    storyboard = load_storyboard(
+        args.storyboard,
+        lang_override=args.lang,
+        voice_override=args.voice,
+    )
     out_dir = args.out_dir
     output_path = args.output if args.output is not None else out_dir / "final_demo.mp4"
 
