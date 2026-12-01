@@ -116,6 +116,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Reuse existing <out-dir>/<scene_id>.mp3 clips instead of calling edge-tts.",
     )
     parser.add_argument(
+        "--tts-retries",
+        type=int,
+        default=6,
+        help="Maximum retry attempts per scene for transient edge-tts failures (default: 6).",
+    )
+    parser.add_argument(
+        "--tts-engine",
+        choices=("edge", "silent"),
+        default="edge",
+        help="TTS engine: 'edge' (Microsoft neural TTS) or 'silent' (ffmpeg offline stub).",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Validate storyboard schema and print planned scenes without executing.",
@@ -264,46 +276,98 @@ def get_media_duration(media_path: Path) -> float:
     return float(duration)
 
 
+async def _synthesize_edge_once(text: str, voice: str, rate: str, out_path: Path) -> None:
+    """Synthesize a single MP3 file via edge_tts Python API or CLI fallback."""
+    try:
+        import edge_tts  # type: ignore[import-not-found]
+    except ImportError:
+        edge_tts_bin = shutil.which("edge-tts")
+        if not edge_tts_bin:
+            raise RuntimeError("Neither Python package 'edge_tts' nor CLI 'edge-tts' was found.")
+        subprocess.run(
+            [
+                edge_tts_bin,
+                "--voice",
+                voice,
+                "--rate",
+                rate,
+                "--text",
+                text,
+                "--write-media",
+                str(out_path),
+            ],
+            check=True,
+        )
+    else:
+        communicate = edge_tts.Communicate(text, voice, rate=rate)
+        await communicate.save(str(out_path))
+
+
 async def synthesize_narration(
     scene: SceneSpec,
     out_dir: Path,
     voice: str,
     rate: str,
     skip_tts: bool,
+    tts_engine: str = "edge",
+    tts_retries: int = 6,
 ) -> tuple[Path, float]:
     """Generate or reuse an MP3 voiceover clip and return (path, duration_sec)."""
     mp3_path = out_dir / f"{scene.id}.mp3"
     if skip_tts:
-        if not mp3_path.is_file():
-            raise FileNotFoundError(f"--skip-tts specified, but audio clip is missing: {mp3_path}")
-    else:
-        try:
-            import edge_tts  # type: ignore[import-not-found]
-        except ImportError:
-            edge_tts_bin = shutil.which("edge-tts")
-            if not edge_tts_bin:
-                raise RuntimeError(
-                    "Neither Python package 'edge_tts' nor CLI 'edge-tts' was found."
-                )
-            subprocess.run(
-                [
-                    edge_tts_bin,
-                    "--voice",
-                    voice,
-                    "--rate",
-                    rate,
-                    "--text",
-                    scene.text,
-                    "--write-media",
-                    str(mp3_path),
-                ],
-                check=True,
+        if not mp3_path.is_file() or mp3_path.stat().st_size == 0:
+            raise FileNotFoundError(
+                f"--skip-tts specified, but audio clip is missing or empty: {mp3_path}"
             )
-        else:
-            communicate = edge_tts.Communicate(scene.text, voice, rate=rate)
-            await communicate.save(str(mp3_path))
+        return mp3_path, get_media_duration(mp3_path)
 
-    return mp3_path, get_media_duration(mp3_path)
+    tmp_path = mp3_path.with_suffix(".tmp.mp3")
+    if tts_engine == "silent":
+        duration = max(1.5, len(scene.text.split()) / 2.5)
+        tmp_path.unlink(missing_ok=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=24000:cl=mono",
+                "-t",
+                f"{duration:.3f}",
+                "-q:a",
+                "9",
+                str(tmp_path),
+            ],
+            check=True,
+        )
+        tmp_path.replace(mp3_path)
+        return mp3_path, get_media_duration(mp3_path)
+
+    attempts = max(1, tts_retries)
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        tmp_path.unlink(missing_ok=True)
+        try:
+            await _synthesize_edge_once(scene.text, voice, rate, tmp_path)
+            if not tmp_path.is_file() or tmp_path.stat().st_size == 0:
+                raise RuntimeError("edge-tts wrote an empty audio file.")
+            tmp_path.replace(mp3_path)
+            return mp3_path, get_media_duration(mp3_path)
+        except Exception as exc:
+            last_error = exc
+            tmp_path.unlink(missing_ok=True)
+            if attempt < attempts:
+                delay = min(4.0, 1.0 * attempt)
+                print(
+                    f"[TTS] Retry {attempt}/{attempts} for '{scene.id}' after error: {exc}",
+                    file=sys.stderr,
+                )
+                await asyncio.sleep(delay)
+
+    raise RuntimeError(
+        f"edge-tts failed for scene '{scene.id}' after {attempts} attempts: {last_error}"
+    )
 
 
 async def run_action(page: Any, action: dict[str, Any]) -> None:
@@ -612,13 +676,17 @@ async def async_main(argv: list[str] | None = None) -> int:
 
     # Stage 1: Synthesize or reuse narration clips and measure exact durations.
     audio_clips: list[tuple[SceneSpec, Path, float]] = []
-    for scene in storyboard.scenes:
+    for idx, scene in enumerate(storyboard.scenes):
+        if idx > 0 and not args.skip_tts and args.tts_engine == "edge":
+            await asyncio.sleep(0.5)
         mp3_path, duration = await synthesize_narration(
             scene=scene,
             out_dir=out_dir,
             voice=storyboard.voice,
             rate=storyboard.rate,
             skip_tts=args.skip_tts,
+            tts_engine=args.tts_engine,
+            tts_retries=args.tts_retries,
         )
         print(f"[TTS] {scene.id}: {duration:.3f}s -> {mp3_path}")
         audio_clips.append((scene, mp3_path, duration))
