@@ -1,0 +1,82 @@
+{
+  "title": "Fast.com — Демо тесту швидкості інтернету",
+  "voice": "uk-UA-OstapNeural",
+  "rate": "+0%",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "pad_seconds": 0.5,
+  "tail_seconds": 1.0,
+  "subtitles": true,
+  "scenes": [
+    {
+      "id": "01_open_fast",
+      "text": "Ласкаво просимо на Fast.com. Сторінка одразу починає вимірювати швидкість завантаження.",
+      "narration_timing": "after_actions",
+      "actions": [
+        {
+          "type": "goto",
+          "url": "https://fast.com/",
+          "wait_until": "domcontentloaded"
+        },
+        {
+          "type": "wait_for",
+          "selector": "#speed-value",
+          "state": "visible",
+          "timeout_ms": 15000
+        }
+      ]
+    },
+    {
+      "id": "02_download_complete",
+      "text": "Коли тест завершується, підсумкова швидкість темніє, а нижче з’являється кнопка деталей.",
+      "narration_timing": "after_actions",
+      "actions": [
+        {
+          "type": "wait_for",
+          "selector": "#speed-value.succeeded",
+          "state": "visible",
+          "timeout_ms": 60000
+        },
+        {
+          "type": "wait_for",
+          "selector": "#show-more-details-link",
+          "state": "visible",
+          "timeout_ms": 15000
+        }
+      ]
+    },
+    {
+      "id": "03_show_more_info",
+      "text": "Натискання на кнопку відкриває затримку та запускає тест швидкості віддачі.",
+      "narration_timing": "before_actions",
+      "actions": [
+        {
+          "type": "click",
+          "selector": "#show-more-details-link",
+          "timeout_ms": 15000
+        },
+        {
+          "type": "wait_for",
+          "selector": "#upload-value",
+          "state": "visible",
+          "timeout_ms": 15000
+        }
+      ]
+    },
+    {
+      "id": "04_full_results",
+      "text": "Тепер Fast.com показує швидкість завантаження, затримку та віддачу на одному екрані.",
+      "narration_timing": "after_actions",
+      "actions": [
+        {
+          "type": "wait_for",
+          "selector": "#upload-value.succeeded",
+          "state": "visible",
+          "timeout_ms": 60000
+        }
+      ]
+    }
+  ]
+}

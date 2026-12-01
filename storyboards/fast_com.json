@@ -1,0 +1,87 @@
+{
+  "title": "Fast.com Internet Speed Test Demo",
+  "voice": "en-US-AndrewNeural",
+  "rate": "+0%",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "pad_seconds": 0.5,
+  "tail_seconds": 1.0,
+  "subtitles": true,
+  "scenes": [
+    {
+      "id": "01_open_fast",
+      "text": "Welcome to Fast.com. As soon as the page opens, it automatically starts measuring your download speed.",
+      "narration_timing": "after_actions",
+      "actions": [
+        {
+          "type": "goto",
+          "url": "https://fast.com/",
+          "wait_until": "domcontentloaded"
+        },
+        {
+          "type": "wait_for",
+          "selector": "#speed-value",
+          "state": "visible",
+          "timeout_ms": 15000
+        }
+      ]
+    },
+    {
+      "id": "02_download_complete",
+      "text": "Once the download test completes, the final speed turns dark and the Show more info button appears below.",
+      "narration_timing": "after_actions",
+      "actions": [
+        {
+          "type": "wait_for",
+          "selector": "#speed-value.succeeded",
+          "state": "visible",
+          "timeout_ms": 60000
+        },
+        {
+          "type": "wait_for",
+          "selector": "#show-more-details-link",
+          "state": "visible",
+          "timeout_ms": 15000
+        }
+      ]
+    },
+    {
+      "id": "03_show_more_info",
+      "text": "Clicking Show more info reveals extra connection details, including latency and a live upload speed test.",
+      "narration_timing": "before_actions",
+      "actions": [
+        {
+          "type": "click",
+          "selector": "#show-more-details-link",
+          "timeout_ms": 15000
+        },
+        {
+          "type": "wait_for",
+          "selector": "#upload-value",
+          "state": "visible",
+          "timeout_ms": 15000
+        },
+        {
+          "type": "scroll",
+          "x": 0,
+          "y": 140
+        }
+      ]
+    },
+    {
+      "id": "04_full_results",
+      "text": "With the upload test finished, Fast.com displays download speed, latency, and upload speed together in one view.",
+      "narration_timing": "after_actions",
+      "actions": [
+        {
+          "type": "wait_for",
+          "selector": "#upload-value.succeeded",
+          "state": "visible",
+          "timeout_ms": 60000
+        }
+      ]
+    }
+  ]
+}
